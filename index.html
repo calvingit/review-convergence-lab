@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>代码审查何时该停？ · Review Convergence Lab</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1060px;padding:0 5% 60px;background:#faf9f6;color:#242321;font:16px/1.85 system-ui,sans-serif}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header,footer{padding:20px 0;font:13px monospace}header,section{border-bottom:1px solid #ccc8bf}section{padding:32px 0}h1,h2,p{margin:0 0 16px}h1{font-size:clamp(30px,5vw,48px);line-height:1.3;letter-spacing:-.04em}h2{font-size:23px}small,label,aside{font-size:14px;color:#605f59}b,a,summary{color:#a03617}a{text-underline-offset:4px}button,select{font:inherit;padding:6px 10px;background:white;color:inherit;border:1px solid #bfbcb4;border-radius:4px;cursor:pointer}button:hover,select:hover{border-color:#a03617}button:disabled{opacity:.4}button.primary{background:#272622;color:white}label{display:inline-flex;gap:6px;align-items:center}input{accent-color:#a03617}figure{margin:18px 0}.bar{display:flex;height:19px;background:#eee;margin-top:6px}.bar i{transition:width .2s}i{display:inline-block;width:11px;height:100%;background:#282825}i:nth-child(2),.rust{background:#c6562d}i:nth-child(3),.cap{background:#ccc8bd}aside i{height:11px;margin:0 5px}article{margin:22px 0}code,output{font:15px/1.8 monospace}output{display:block;overflow-wrap:anywhere}table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:9px 2px;border-bottom:1px solid #dedbd4}td:first-child,th:first-child{text-align:left}.trace{padding:18px;background:#efede6;margin:16px 0}summary{cursor:pointer}p{max-width:48em}strong{font-weight:650}@media(max-width:600px){section{padding:24px 0}table,small{font-size:12px}.row{gap:7px}header{font-size:12px}body{font-size:15px}}
+</style>
+<header><strong>WEN / REVIEW CONVERGENCE LAB</strong><a href="https://github.com/calvingit/review-convergence-lab">GitHub ↗</a></header>
+<main><section><p><small>研究报告 01　 /　2026.12.17　 /　确定性程序实验</small></p>
+<h1>代码审查何时该停？</h1>
+<p>保留已通过的测试，让 107 条反复修改的轨迹降到了 0。可在同一批 240 组输入里，仍有 196 组带着错误通过了可见测试。我们用一个消息去重程序，分开观察循环终止和交付正确性。</p>
+<aside>默认六次修改预算。三种策略共 720 条轨迹，全部在本机计算。没有调用大模型，结果不能用于估计 AI 的误报率。</aside></section>
+<section><div class="row"><h2><b>01</b>　改几次才够？</h2><label>修改上限<select id="budget"><option>3</option><option selected>6</option><option>12</option></select></label></div>
+<aside><i></i>完整通过　<i class="rust"></i>错误放行　<i class="cap"></i>预算耗尽</aside>
+<figure id="chart" aria-live="polite"></figure>
+<table><thead><tr><th>策略</th><th>通过</th><th>误放</th><th>耗尽</th><th>修改次数</th><th>有回归¹</th></tr></thead><tbody id="data"></tbody></table>
+<small>¹ 任一步新增完整用例失败的轨迹数，可能与前三列重叠。</small>
+<p id="insight"></p>
+<button id="export">导出当前 720 条轨迹 · JSON ↓</button></section>
+<section><h2><b>02</b>　同一个缺陷，三条修复路径</h2>
+<p>两家店碰巧拥有相同的会话和消息编号。初始键 0110 忽略店铺，会吞掉第二家店的消息。四位从左到右代表店铺、会话、消息、重试序号。1 表示字段参与去重。需求规定同一消息重试只投递一次，正确键为 1110。</p>
+<div class="row"><label>起点<select id="start"></select></label><div id="tests">可见测试　</div></div>
+<div class="row"><button id="one">只测跨店</button><button id="all">四项全测</button><button id="retry">重试漏测反例</button></div>
+<div id="paths" class="trace" aria-live="polite"></div>
+<div class="row"><button id="prev">← 上一步</button><span id="step"></span><button class="primary" id="next">下一步 →</button></div>
+<p>试试「只测跨店」。B 选出只含店铺的键，同一家店的不同消息开始互相覆盖。C 保留了另外两位。再试「重试漏测反例」，这次 C 保留的是一个错误。</p></section>
+<section><h2><b>03</b>　实验怎样判分</h2>
+<p>首条消息为 0000，第二条穷举 0000 到 1111。程序将入选字段序列化后用 Set 去重。独立规则按前三个字段是否变化判定应该投递两次还是一次。16 个起点分别配上 15 个非空测试子集，每组权重相同。</p>
+<p>每轮按重试、消息、会话、店铺检查单字段变化，取首个失败项。A 选能通过这一项的最短键，同长度取数值较小者。B 还要求原先通过的可见项保持通过。C 只翻转失败项对应的位。空键也参与候选。</p>
+<p>可见测试全过即停，交给完整的 16 条用例评分。可见测试还有失败且没有预算就记作耗尽。回放中显示的完整失败数只用于观察，修复算法看不到它。</p>
+<details><summary>为什么 B 最多改四次，仍然会错？</summary><p>每次至少减少一个可见失败，完整正确键始终可选，因此可见失败数严格递减。但遗漏的字段没有约束。三组各有 50 条轨迹未经修改便被错误放行。若固定四条测试全部可见，六次预算下 B、C 都能从全部 16 个起点修到正确键。</p></details>
+<details><summary>改变顺序会怎样？</summary><p>用 Python 位运算独立复核时，反向检查四个字段，六次预算下三组终态计数保持不变，B 的修改数从 256 降到 219，C 曾发生回归的轨迹从 56 降到 37。比较两次审查应同时记录用例和顺序。</p></details></section>
+<section><h2><b>04</b>　把结论带回 Coding Agent</h2>
+<p>这里每条失败都是真的，仍然可能循环。真实审查还多了一层不确定性。<a href="https://arxiv.org/abs/2603.00539">Jin 等的需求符合性实验</a>发现，模型可能错误拒绝正确实现，要求解释和修改方案有时还会加剧误判。<a href="https://aclanthology.org/2024.tacl-1.78/">TACL 的自我纠错综述</a>进一步讨论了反馈来源对纠错效果的影响。</p>
+<p>实际审查时，先让审查者指出被违反的约束、触发输入和预期结果。修复前后用同一组用例比较，再独立检查本次修改可能影响的调用方。关键证据缺失时保留「无法判断」，有已知阻塞缺陷就暂停交付。预算用完只停止自动执行。</p>
+<p>此处的字段相互独立，固定算法刻意偏好短键。真实系统还有并发、过期和需求变化。下一步应在真实 Agent 中盲测正确实现与带缺陷实现，分别统计无谓修改、错误批准和成本，并保留模型不可见的验收用例。</p>
+<a href="https://google.github.io/eng-practices/review/reviewer/standard.html">Google 代码审查标准 ↗</a>　<a href="https://github.com/calvingit/review-convergence-lab/blob/main/lab.js">实验源码 ↗</a></section></main>
+<footer>WEN / 2026 <a href="https://zhangwen.site/">zhangwen.site ↗</a></footer>
+<script src="lab.js"></script><script>
+const $=id=>document.getElementById(id),names=['A　只修当前失败','B　保留通过项','C　只动相关字段']
+let rows,pos=6
+for(const k of cases) $('start').add(new Option(binary(k),k))
+$('start').value=6
+$('tests').innerHTML+=bits.map((b,i)=>'<label><input checked type="checkbox" value="'+b+'">'+['店铺','会话','消息','重试'][i]+'</label>').join(' ')
+const checks=[...document.querySelectorAll('input')]
+function draw(){
+ const limit=+$('budget').value
+ rows=sweep(limit)
+ $('chart').innerHTML=$('data').innerHTML=''
+ names.forEach((name,p)=>{
+ const s=stats(rows.filter(r=>r.policy===p))
+ $('chart').innerHTML+='<article><div class="row"><strong>'+name+'</strong><code>'+s.slice(0,3).join(' / ')+'</code></div><div class="bar">'+s.slice(0,3).map(n=>'<i style="width:'+n/2.4+'%"></i>').join('')+'</div></article>'
+ $('data').innerHTML+='<tr><td>'+name[0]+'</td>'+s.map(n=>'<td>'+n+'</td>').join('')+'</tr>'
+ })
+ $('insight').textContent=limit===3?'B、C 各有一组需要第四次修改。硬性限制三次会提前拦下它。':'从六次加到十二次，A 多做 642 次修改，完整通过仍是 15 组。B 和 C 已在四次以内停止。'
+ pos=limit;trace()
+}
+function trace(){
+ const suite=checks.reduce((a,c)=>c.checked?a+Number(c.value):a,0)
+ checks.forEach(c=>c.disabled=c.checked&&suite===+c.value)
+ const selected=rows.filter(r=>r.suite===binary(suite)&&r.start===binary(+$('start').value))
+ const end=Math.max(...selected.map(r=>r.path.length-1))
+ pos=Math.min(pos,end)
+ $('paths').innerHTML=selected.map(r=>{
+ const path=r.path.slice(0,pos+1),k=parseInt(path.at(-1),2)
+ return '<article><strong>'+names[r.policy]+'</strong><output>'+path.join(' → ')+'</output><small>可见失败 '+visible(k,suite).length+'　完整失败 '+failures[k].length+'　'+(path.length===r.path.length?{pass:'完整通过',falsePass:'错误放行',cap:'预算耗尽'}[r.verdict]:'修改中')+'</small></article>'
+ }).join('')
+ $('step').textContent='第 '+pos+' / '+end+' 步'
+ $('prev').disabled=!pos;$('next').disabled=pos===end
+}
+$('prev').onclick=()=>{pos--;trace()};$('next').onclick=()=>{pos++;trace()}
+function preset(k,s){$('start').value=k;checks.forEach(c=>c.checked=!!(s&c.value));draw()}
+$('one').onclick=()=>preset(6,8);$('all').onclick=()=>preset(6,15);$('retry').onclick=()=>preset(7,8)
+document.onchange=draw
+$('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(rows,null,2)],{type:'application/json'}));a.download='runs-'+$('budget').value+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+draw()
+</script></html>
